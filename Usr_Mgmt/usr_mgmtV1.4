@@ -1,0 +1,350 @@
+#! /bin/bash
+
+USERNAME=""					#global variable
+
+user_add()
+{
+	read -erp "Enter the Username:" USERNAME
+	id "$USERNAME" &> /dev/null
+	if [[ ${?} -eq 0 ]]
+	then
+		echo -e "\nUsername already in use. Try another username."
+		user_add
+	else
+	useradd -m "$USERNAME" &> /dev/null
+	fi
+}
+set_man_pwd()
+{
+	local USR="${1}" PASD PASD_V MAX_TRY=3
+	for (( i=1; i<=$MAX_TRY; i++ ))
+	do
+		read -srp "Enter Passwod to be set:" PASD
+		echo
+		read -srp "Re-Enter Passwod to be set:" PASD_V
+		echo
+		if [[ $PASD == $PASD_V ]]
+		then
+			echo "$PASD" | passwd --stdin "$USR" &> /dev/null
+			if [[ "${?}" -eq 0 ]]
+			then 
+				echo -e "\nPassword set successfully."
+				return 0
+			else
+				echo -e "\nCouldnot be set. Retry later."
+				return 1
+			fi
+		else
+			echo "Mismatch. Attempt($i/$MAX_TRY)"
+		fi
+	done 
+	echo -e "\n Attempts exhauseted. Retry later."
+	return 1
+}
+
+set_sys_pwd()
+{
+	local PASSD USR="${1}"
+        PASSD="$(date +%n%s | sha256sum | shuf | head -c8)"
+	echo $PASSD | passwd --stdin $USR
+        if [[ "${?}" -eq 0 ]]
+        then
+cat << EOF
+username: $USR
+password: $PASSD
+
+EOF
+                return 0
+        else
+                echo "Password couldnot be created."
+                return 1
+        fi
+}
+
+
+pass_add()
+{
+	cat << EOF
+a) Enter password manually.
+b) System sets an eight character password.
+e) Exit.
+EOF
+
+read -rn1 P_CH
+
+case $P_CH in 
+	a) set_man_pwd $USERNAME ;;
+	b) set_sys_pwd $USERNAME ;;
+	e) exit 0 ;;
+	*) echo -e "\tIvalid...\n\tRetry."
+		pass_add ;;
+esac
+
+}
+
+usr_del()
+{
+	local C ERR
+	read -rp "Deleeting user $USERNAME. Confirm (y/n)." C
+	case $C in
+		Y|y) ERR=$(userdel -rf $USERNAME 2>&1)
+		       if [[ "${?}" -eq 0 ]]
+		       then 
+			       echo "User $USERNAME deleted."
+			       return 0
+		       else
+			       echo "User couldnot be deleted."
+			       echo "reason: $ERR"
+			       return 1
+		       fi ;;
+	       N|n)
+		       echo "Exiting."
+		       echo
+		       return 0 ;;
+	       *)
+		       echo "Exiting."
+                       echo
+                       return 0 ;;
+       esac
+		       
+			       
+
+} 
+
+usr_grp_mgmt()
+{
+	local C_UGM USR_N GRP_N P_GRP CONF
+	cat << EOF
+a) Add user to a group.
+b) Remove user from a goup.
+c) List groups a user is member of.
+e) Exit.
+EOF
+
+read -sn1 C_UGM
+echo
+case $C_UGM in
+	a)
+		read -rp "Enter the username be modified: " USR_N
+		id "$USR_N" &> /dev/null
+		if [[ $? -eq 0 ]]
+		then
+			read -rp "Enter the group name that $USR_N has to be added to. Group should not be primary group of the user:" GRP_N
+			P_GRP=$(id -gn $USR_N)
+			if [[ $P_GRP == $GRP_N ]]
+			then
+				echo "The enterd group is primary group of $USR_N. Exiting to previous menu."
+				sleep 0.5
+				usr_grp_mgmt
+			else
+				read -sn1 -p "Adding $USR_N to group $GRP_N. Confirm (y/n):" CONF
+				echo
+				if [[ $CONF =~ ^[Yy]$ ]]
+				then 
+					usermod -aG $GRP_N $USR_N
+					if [[ $? -eq 0 ]]
+					then 
+						echo "$USR_N added to $GRP_N successfully. Exiting."
+						echo
+						sleep 0.5
+						usr_grp_mgmt
+					else
+						echo "Error. Try again later. Exiting."
+						sleep 0.5
+						return 1
+					fi
+				else
+					echo "Exiting to previous menu."
+					sleep 0.5
+					usr_grp_mgmt
+				fi
+			fi
+		else
+			echo "User $USR_N does not exist. Retry."
+			sleep 0.5
+			clear
+			usr_grp_mgmt
+		fi
+
+			;;
+		b) 
+			 read -rp "Enter the username be modified: " USR_N
+			 id "$USR_N" &> /dev/null
+                	if [[ $? -eq 0 ]]
+                	then
+                        	read -rp "Enter the group from which user $USR_N has to be removed from. Group should not be primary group of the user:" GRP_N
+                        	P_GRP=$(id -gn $USR_N)
+                        	if [[ $P_GRP == $GRP_N ]]
+	                        then
+        	                        echo "The enterd group is primary group of user: $USR_N. Exiting to previous menu."
+                	                sleep 0.5
+                        	        usr_grp_mgmt
+                        	else
+                                	read -sn1 -p "Removing user $USR_N from group $GRP_N. Confirm (y/n):" CONF
+                                	echo
+                                	if [[ $CONF =~ ^[Yy]$ ]]
+                                	then
+						usermod -rG $GRP_N $USR_N
+                                        if [[ $? -eq 0 ]]
+                                        then
+                                                echo "$USR_N removed from $GRP_N successfully. Exiting."
+                                                echo
+						sleep 0.5
+						usr_grp_mgmt
+                                        else
+                                                echo "Error. Try again later. Exiting."
+                                                sleep 0.5
+                                                return 1
+                                        fi
+                                else
+                                        echo "Exiting to previous menu."
+                                        sleep 0.5
+                                        usr_grp_mgmt
+                                fi
+                        fi
+                else
+                        echo "User $USR_N does not exist. Retry."
+                        sleep 0.5
+                        clear
+                        usr_grp_mgmt
+		fi
+
+			;;
+		e)
+			echo "Exiting."
+			sleep 0.5
+			return 0
+			;;
+		c)
+			read -rp "Enter the username: " USR_N
+			echo "User $USR_N is member of following groups:"
+			echo
+			id -Gn $USR_N
+			echo
+			usr_grp_mgmt
+
+			;;
+		*)
+			echo "Invalid Option. Retry."
+			sleep 0.5
+			clear
+			usr_grp_mgmt
+
+	esac
+}
+
+
+
+grp_mgmt()
+{
+	local C_GM GRP_N
+	cat << EOF
+a) Create a group.
+b) User group mgmt.
+e) Exit
+EOF
+read -sn1 C_GM
+echo
+case $C_GM in
+	a) 
+		clear
+		read -rp "Enter the group name to be created: " GRP_N
+		getent group $GRP_N &> /dev/null
+		if [[ $? -eq 0 ]]
+		then
+			echo "Group "$GRP_N" already exists. Try another name."
+			grp_mgmt
+		else
+			groupadd $GRP_N &> /dev/null
+			if [[ $? -eq 0 ]]
+			then 
+				echo "Group $GRP_N added successfully."
+				return 0
+			else
+				echo "Group coulnot be added. Retry later"
+				return 1
+			fi
+		fi
+		;;
+	b)
+		usr_grp_mgmt
+		;;
+	e)
+		return 0
+		;;
+	*)
+		clear
+		echo "Invalid Option."
+		sleep 0.5
+		clear
+		grp_mgmt
+		;;
+
+
+esac
+}
+	
+
+
+#Checking root privileges.
+
+if [[ $UID -ne 0 ]]
+then
+	echo -e "User management requires elevated privileges. Exiting."
+	exit 1
+fi
+
+
+#Entering Choice
+
+main_menu()
+{
+cat << EOF
+Enter Your Choice
+a) Add user.
+b) Delete user.
+c) Group Mgmt.
+EOF
+echo
+read -srn1 ch
+
+case $ch in
+	a) 
+		user_add 
+		id "$USERNAME" &> /dev/null
+		if [[ ${?} -ne 0 ]]
+		then
+			echo -e " User could not be created." >&2
+			exit 1
+		else
+			echo -e " User "$USERNAME" created."
+		fi
+	       	read -srn1 -p "Want to add password??" P
+		echo
+		if [[ $P =~ ^[Yy]$ ]]
+		then
+			pass_add $USERNAME
+		else
+			echo -e "Exiting."
+
+		fi
+		exit 0 ;;
+	b)
+		read -rp "Enter username to be deleted." USERNAME
+		id $USERNAME
+		if [[ "${?}" -eq 0 ]]
+		then
+			usr_del $USERNAME
+		else
+			echo "user $USERNAME doesnot exist. Exiting."
+			return 1
+		fi ;;
+	c)
+		grp_mgmt
+		;;
+	*)
+		echo -e "\nInvalid Choice. Exiting."
+		exit 1	;;
+esac
+}
+main_menu
